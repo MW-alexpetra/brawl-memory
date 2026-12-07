@@ -1,0 +1,133 @@
+<!DOCTYPE html>
+<html lang="it">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <meta name="theme-color" content="#11142b">
+  <title>Brawl Memory Online</title>
+  <link rel="stylesheet" href="css/style.css">
+</head>
+<body>
+  <div class="app">
+    <header class="topbar">
+      <div class="logo">BRAWL <span>MEMORY</span></div>
+      <div class="online"><i></i> ONLINE</div>
+    </header>
+
+    <main>
+      <!-- ACCESSO E REGISTRAZIONE -->
+      <section id="auth" class="panel home hidden">
+        <p class="eyebrow">ACCOUNT GIOCATORE</p>
+        <h1>BENVENUTO<br><span>IN BRAWL MEMORY</span></h1>
+        <p class="muted intro">
+          Crea il tuo account oppure accedi per conservare i tuoi progressi Ranked.
+        </p>
+        <p id="authNote" class="auth-note hidden">✓ Account creato! Ora accedi con il tuo nickname e la tua password.</p>
+
+        <label for="accountName">Nickname</label>
+        <input id="accountName" maxlength="16" placeholder="Es. MegaWolf" autocomplete="username">
+
+        <label for="accountPassword" style="margin-top:12px">Password</label>
+        <input id="accountPassword" type="password" placeholder="Minimo 6 caratteri" autocomplete="current-password">
+
+        <div class="home-actions">
+          <button id="registerBtn" class="primary">CREA ACCOUNT</button>
+          <button id="loginBtn" class="secondary">ACCEDI</button>
+        </div>
+
+        <p class="tiny">
+          Il tuo profilo e i tuoi progressi saranno associati al tuo account.
+        </p>
+      </section>
+
+      <!-- HOME (dopo il login) -->
+      <section id="home" class="panel home hidden">
+        <p class="eyebrow">BENTORNATO</p>
+        <h1>CIAO,<br><span id="profileName">---</span></h1>
+        <p class="muted intro">Crea una stanza oppure entra con il codice che ti ha passato l'host. Massimo 3 giocatori.</p>
+        <div class="home-actions">
+          <button id="createBtn" class="primary">CREA STANZA</button>
+          <div class="join-row">
+            <input id="roomCodeInput" maxlength="6" placeholder="CODICE STANZA">
+            <button id="joinBtn" class="secondary">ENTRA</button>
+          </div>
+        </div>
+        <button id="logoutBtn" class="text-btn">Esci dall'account</button>
+        <p class="tiny">Le partite sono private: solo chi possiede il codice può partecipare.</p>
+      </section>
+
+      <section id="room" class="panel room hidden">
+        <div class="room-heading">
+          <div><p class="eyebrow">LOBBY PRIVATA</p><h2>La tua squadra</h2></div>
+          <div class="room-code"><small>CODICE STANZA</small><strong id="roomCode">------</strong><button id="copyCode" class="copy">COPIA</button></div>
+        </div>
+        <div id="players" class="players"></div>
+        <p id="roomStatus" class="muted">In attesa dei giocatori...</p>
+        <div class="room-actions">
+          <button id="readyBtn" class="secondary">SONO PRONTO</button>
+          <button id="startBtn" class="primary hidden">AVVIA PARTITA</button>
+        </div>
+        <button id="leaveBtn" class="text-btn">Esci dalla stanza</button>
+      </section>
+
+      <section id="game" class="hidden">
+        <div class="game-top">
+          <div><span id="rankBadge" class="rank">BRONZO</span><h2>RANKED MEMORY</h2><p id="levelInfo" class="muted">4 Brawler · 10 secondi</p></div>
+          <div class="stats">
+            <div><small>TEMPO</small><b id="timer">10</b></div>
+            <div><small>COPPIE</small><b id="pairs">0/4</b></div>
+          </div>
+        </div>
+        <div class="timer-track"><div id="timerBar"></div></div>
+        <div class="turn-panel panel">
+          <div><small>TOCCA A</small><strong id="turnName">-</strong></div>
+          <div id="scoreboard" class="scoreboard"></div>
+        </div>
+        <p id="gameMessage" class="game-message">Memorizza le carte!</p>
+
+        <div id="results" class="panel results hidden">
+          <p class="eyebrow">CLASSIFICA</p>
+          <div id="resultsList"></div>
+          <button id="continueBtn" class="primary hidden">CONTINUA</button>
+          <p id="waitHost" class="muted hidden">In attesa che l'host continui...</p>
+        </div>
+
+        <div id="board" class="board"></div>
+        <button id="rematchBtn" class="primary hidden">TORNA ALLA LOBBY</button>
+        <button id="backHomeBtn" class="text-btn">Abbandona partita</button>
+      </section>
+    </main>
+    <footer>BRAWL MEMORY ONLINE · BY ALEX</footer>
+  </div>
+
+  <div id="rankUp" class="rankup hidden">
+    <div id="rankUpConfetti" class="confetti"></div>
+    <div class="rankup-box">
+      <p class="eyebrow">PROMOZIONE!</p>
+      <div class="rankup-stage">
+        <div id="rankOld" class="rankup-badge">BRONZO I</div>
+        <div id="rankNew" class="rankup-badge">BRONZO II</div>
+      </div>
+      <p id="rankUpText" class="rankup-text">Hai raggiunto un nuovo rank!</p>
+      <button id="rankUpClose" class="primary">CONTINUA</button>
+    </div>
+  </div>
+
+  <div id="finale" class="finale hidden">
+    <div id="finaleConfetti" class="confetti"></div>
+    <div class="finale-box">
+      <p class="eyebrow">LEGGENDE DEL PRO</p>
+      <h2 class="finale-title">CLASSIFICA FINALE</h2>
+      <div id="podium" class="podium"></div>
+      <p id="finaleText" class="muted"></p>
+      <div class="finale-actions">
+        <button id="finaleAgain" class="primary">GIOCA ANCORA</button>
+        <button id="finaleExit" class="secondary">ESCI</button>
+      </div>
+    </div>
+  </div>
+
+  <div id="toast" class="toast hidden"></div>
+  <script type="module" src="js/script.js"></script>
+</body>
+</html>
