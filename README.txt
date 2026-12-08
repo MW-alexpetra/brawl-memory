@@ -14,31 +14,33 @@ Realizzato con HTML, CSS e JavaScript puro, con Firebase (Authentication e Realt
 6. Vince chi trova più coppie e sale di un rank. Chi perde o pareggia resta dov'è.
 7. Dalla classifica l'host preme **Continua** per iniziare subito la partita successiva.
 
-Quando tutti i giocatori della stanza (almeno 2) sono al **Pro**, la partita successiva è la **finale**, con il podio.
+È una **gara al Pro**: il primo ad arrivarci è 1°, il secondo è 2°, l'ultimo rimasto è 3°. A fine gara compare il podio.
 
 ## Regole
 
-- Il livello della partita dipende dal **rank più alto** tra i giocatori presenti.
-- Ogni livello ha un numero di coppie, un tempo di memorizzazione e un insieme di brawler disponibili che cresce con il rank (da 4 a 111).
+- Ogni vittoria fa salire di una lega. Pareggio e sconfitta non cambiano il rank.
+- Il livello della partita dipende dal **rank più alto** tra i giocatori ancora in gara.
+- **Gara al Pro**: chi arriva al Pro prende il primo posto libero sul podio e smette di giocare, ma resta in stanza a guardare. Gli altri continuano. Quando ne resta uno solo, prende l'ultimo posto in automatico (con 2 giocatori, il secondo posto è automatico).
+- A fine gara compare il podio e il rank di tutti riparte da **Bronzo**. Nel profilo restano il numero di Pro raggiunti (`proCount`) e le gare vinte (`raceWins`).
 - I brawler in partita sono scelti a caso tra quelli disponibili. Il gioco evita di riproporre quelli dell'ultima partita, quando ci sono abbastanza alternative.
 - Le carte hanno un colore diverso in base alla rarità del brawler.
 - Chi esce a partita in corso conta come sconfitta, è ultimo in classifica e non può vincere. La partita continua per gli altri.
 - Se esce l'host o perde la connessione, la stanza si chiude per tutti e nessuno cambia rank.
 
-## I 22 livelli
+## Le 8 leghe
 
-| Lega | Divisioni | Livelli |
-|---|---|---|
-| Bronzo | I, II, III | 1-3 |
-| Argento | I, II, III | 4-6 |
-| Oro | I, II, III | 7-9 |
-| Diamante | I, II, III | 10-12 |
-| Mitico | I, II, III | 13-15 |
-| Leggendario | I, II, III | 16-18 |
-| Maestri | I, II, III | 19-21 |
-| Pro | - | 22 |
+| Lega | Coppie | Secondi per memorizzare | Brawler disponibili |
+|---|---|---|---|
+| Bronzo | 4 | 10 | 9 |
+| Argento | 6 | 12 | 19 |
+| Oro | 8 | 14 | 34 |
+| Diamante | 10 | 16 | 49 |
+| Mitico | 12 | 18 | 71 |
+| Leggendario | 15 | 21 | 94 |
+| Maestri | 18 | 25 | 111 |
+| Pro | traguardo | - | - |
 
-Si parte con 4 coppie e 10 secondi, e al Pro si arriva a 18 coppie (36 carte) e 25 secondi.
+Il Pro non si gioca: raggiungerlo vuol dire finire la gara. Servono 7 vittorie per arrivarci partendo da Bronzo.
 
 ## Struttura del progetto
 
@@ -49,7 +51,7 @@ Si parte con 4 coppie e 10 secondi, e al Pro si arriva a 18 coppie (36 carte) e 
 │   └── style.css
 ├── js/
 │   ├── script.js          # logica del gioco, account, stanze
-│   ├── ranks.js           # i 22 livelli (coppie, secondi, brawler disponibili)
+│   ├── ranks.js           # le 8 leghe (coppie, secondi, brawler disponibili)
 │   ├── brawlers.js        # elenco brawler, rarità e livello di sblocco
 │   └── firebase-config.js # configurazione del tuo progetto Firebase
 └── img/
@@ -129,14 +131,14 @@ Carica i file in un repository pubblico e attiva **Settings → Pages**. Poi agg
 
 ## Personalizzare
 
-- **Difficoltà**: modifica `pairs` e `seconds` di ogni livello in `js/ranks.js`.
+- **Difficoltà**: modifica `pairs`, `seconds` e `maxUnlockStep` di ogni lega in `js/ranks.js`.
 - **Brawler**: in `js/brawlers.js` ogni brawler ha `unlockStep`, il livello da cui compare. Aggiungerne uno significa inserire una riga con id, nome e livello di sblocco, più l'immagine in `img/`.
 - **Colori delle leghe**: nella mappa `RANK_COLORS` in `js/script.js`.
 - **Colori delle rarità**: nelle regole `.card[data-rarity="..."]` in `css/style.css`.
 
 ## Provare i livelli alti
 
-Per arrivare subito al Pro senza giocare 22 partite, apri la console Firebase, vai in **Realtime Database → profiles → (il tuo utente)**, cambia `rank` in `22` e ricarica il gioco. Per vedere la finale servono almeno 2 account con `rank: 22` nella stessa stanza.
+Per arrivare subito vicino al Pro, apri la console Firebase, vai in **Realtime Database → profiles → (il tuo utente)**, cambia `rank` in `7` (Maestri) e ricarica il gioco: con una vittoria arrivi al Pro. Per vedere il podio servono 2 account nella stessa stanza, e ne basta uno che vinca una partita al rank 7.
 
 ## Limiti noti
 
