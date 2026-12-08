@@ -92,6 +92,11 @@ function show(section) {
   if (section !== "game") hideFinale();
 }
 
+// Il rank salvato va da 1 (Bronzo) a 7 (Maestri): arrivare al Pro vuol dire finire la gara.
+function myRank() {
+  return Math.min(Math.max(1, Number(profile?.rank) || 1), ranks.length - 1);
+}
+
 function applyAuthMode() {
   const loginOnly = authMode === "login";
   $("registerBtn").classList.toggle("hidden", loginOnly);
@@ -275,9 +280,15 @@ async function loginAccount() {
 async function backToLobby() {
   if (!isHost || !roomData?.game) return;
 
-  const updates = { game: null };
-  Object.keys(roomData.players || {}).forEach(id => {
-    updates[`players/${id}/ready`] = id === roomData.hostId;  // host pronto, gli altri no
+  const raceOver = !!roomData.race?.over;
+  const updates = { game: null, race: null };
+
+  Object.entries(roomData.players || {}).forEach(([id, p]) => {
+    updates[`players/${id}/ready`] = id === roomData.hostId;   // host pronto, gli altri no
+    updates[`players/${id}/place`] = null;
+    updates[`players/${id}/lastGameDone`] = null;
+    // gara finita (o chi era al Pro): si riparte da Bronzo
+    if (raceOver || (Number(p.rank) || 1) >= ranks.length) updates[`players/${id}/rank`] = 1;
   });
 
   lastBoardKey = "";
@@ -344,7 +355,7 @@ async function createRoom() {
   try {
     roomId = code();
     isHost = true;
-    const player = { name: profile.nickname, rank: profile.rank || 1, ready: true, joinedAt: Date.now() };
+    const player = { name: profile.nickname, rank: myRank(), ready: true, joinedAt: Date.now() };
     await set(roomRef(), { hostId: uid, createdAt: serverTimestamp(), players: { [uid]: player }, game: null });
     // Se l'host chiude la pagina o perde la connessione, la stanza si chiude subito.
     await onDisconnect(roomRef()).remove();
@@ -365,7 +376,7 @@ async function joinRoom() {
     const data = snap.val(), players = Object.keys(data.players || {});
     if (players.length >= 3 && !data.players[uid]) { toast("La stanza è già piena."); return; }
     if (data.game && data.game.phase !== "lobby") { toast("La partita è già iniziata."); return; }
-    await set(ref(db, `rooms/${roomId}/players/${uid}`), { name: profile.nickname, rank: profile.rank || 1, ready: false, joinedAt: Date.now()});
+    await set(ref(db, `rooms/${roomId}/players/${uid}`), { name: profile.nickname, rank: myRank(), ready: false, joinedAt: Date.now()});
     // Se il giocatore perde la connessione, esce dalla stanza (la partita continua).
     await onDisconnect(ref(db, `rooms/${roomId}/players/${uid}`)).remove();
     enterRoom();
@@ -424,19 +435,33 @@ async function setReady() {
 async function startGame() {
   if (!isHost || !roomData) return;
 
-  const players = Object.entries(roomData.players || {});
+  const everyone = Object.entries(roomData.players || {});
+
+  // Chi è già arrivato al Pro (ha un piazzamento) non gioca più: guarda e basta.
+  const players = everyone.filter(([, p]) => !p.place);
+  const maxPlace = Math.max(0, ...everyone.map(([, p]) => Number(p.place) || 0));
+
+  if (!players.length) return;
 
   if (!players.every(([, p]) => p.ready)) {
     toast("Aspetta che tutti siano pronti.");
     return;
   }
 
-  // Trova il Rank più alto tra i partecipanti.
+  // È rimasto un solo giocatore in gara: prende l'ultimo posto e la gara finisce.
+  if (maxPlace > 0 && players.length === 1 && roomData.game?.phase === "complete") {
+    await update(roomRef(), {
+      [`players/${players[0][0]}/place`]: maxPlace + 1,
+      race: { over: true, gameId: roomData.game.gameId }
+    });
+    return;
+  }
+
+  // Il livello lo decide il rank più alto tra chi è ancora in gara.
   const highestRank = Math.max(
     ...players.map(([, p]) => Number(p.rank) || 1)
   );
 
-  // I Rank partono da 1, gli indici dell'array da 0.
   const level = Math.min(
     ranks.length - 1,
     Math.max(0, highestRank - 1)
@@ -444,9 +469,9 @@ async function startGame() {
 
   const config = ranks[level];
 
-  // Seleziona i Brawler disponibili per questo livello.
+  // Brawler disponibili per questa lega.
   const available = brawlers.filter(
-    brawler => brawler.unlockStep <= level + 1
+    brawler => brawler.unlockStep <= config.maxUnlockStep
   );
 
   if (available.length < config.pairs) {
@@ -462,17 +487,12 @@ async function startGame() {
     { id: `${pair}b`, pair, name: brawler.name, img: brawler.image, rarity: brawler.rarity }
   ]);
 
-  // Finale: tutti i giocatori (almeno 2) sono già al rank massimo.
-  const isFinal = players.length >= 2 &&
-    players.every(([, p]) => (Number(p.rank) || 1) >= ranks.length);
-
   const game = {
     phase: "memorize",
     gameId: `${now()}_${uid}`,
     level,
     memorizeUntil: now() + config.seconds * 1000,
     cards: deck,
-    final: isFinal,
     names: Object.fromEntries(players.map(([id, p]) => [id, p.name])),
     selected: [],
     matched: [],
@@ -592,6 +612,7 @@ async function processCompletedGame() {
   const g = roomData?.game;
 
   if (!g || g.phase !== "complete" || !g.gameId || !uid) return;
+  if (!(g.order || []).includes(uid)) return;     // chi guarda (già al Pro) non ha nulla da salvare
   if (processingGameId === g.gameId) return;
 
   processingGameId = g.gameId;
@@ -607,7 +628,6 @@ async function processCompletedGame() {
     const draw = winners.length > 1;
     const winnerId = draw ? null : winners[0].id;
 
-    // Prima leggiamo il profilo da Firebase.
     const profileSnapshot = await get(profileRef());
 
     if (!profileSnapshot.exists()) {
@@ -615,13 +635,14 @@ async function processCompletedGame() {
     }
 
     const initialProfile = profileSnapshot.val();
-    const rankBefore = Number(initialProfile.rank) || 1;
+    const rankBefore = Math.min(Number(initialProfile.rank) || 1, ranks.length - 1);
 
-    // Aggiorniamo il profilo con una transazione.
+    let reachedPro = false;
+    let rankAfter = rankBefore;
+
     const result = await runTransaction(
       profileRef(),
       current => {
-        // Se Firebase passa null, usiamo il profilo appena letto.
         if (!current) {
           current = { ...initialProfile };
         }
@@ -631,13 +652,25 @@ async function processCompletedGame() {
           return;
         }
 
-        const oldRank = Number(current.rank) || 1;
+        const oldRank = Math.min(Number(current.rank) || 1, ranks.length - 1);
+        reachedPro = false;
+        rankAfter = oldRank;
 
         if (draw) {
           current.draws = (Number(current.draws) || 0) + 1;
         } else if (winnerId === uid) {
-          current.rank = Math.min(ranks.length, oldRank + 1);
           current.wins = (Number(current.wins) || 0) + 1;
+
+          if (oldRank + 1 >= ranks.length) {
+            // Arrivato al Pro: gara finita per lui. Il rank riparte da Bronzo.
+            reachedPro = true;
+            rankAfter = ranks.length;
+            current.rank = 1;
+            current.proCount = (Number(current.proCount) || 0) + 1;
+          } else {
+            current.rank = oldRank + 1;
+            rankAfter = oldRank + 1;
+          }
         } else {
           current.losses = (Number(current.losses) || 0) + 1;
         }
@@ -673,12 +706,32 @@ async function processCompletedGame() {
       return;
     }
 
-    // Aggiorna il Rank del giocatore nella stanza e segna la partita come salvata.
-    if (profile && roomId) {
-      await update(
-        ref(db, `rooms/${roomId}/players/${uid}`),
-        { rank: profile.rank, lastGameDone: g.gameId }
-      );
+    // Aggiorna la stanza.
+    if (roomId) {
+      if (reachedPro) {
+        const present = Object.entries(roomData?.players || {});
+        const base = Math.max(0, ...present.map(([, p]) => Number(p.place) || 0));
+        const stillRacing = present.filter(([id, p]) => id !== uid && !p.place);
+
+        const updates = {
+          [`players/${uid}/rank`]: ranks.length,
+          [`players/${uid}/place`]: base + 1,
+          [`players/${uid}/lastGameDone`]: g.gameId
+        };
+
+        // Se resta un solo giocatore in gara, prende l'ultimo posto e la gara finisce.
+        if (stillRacing.length <= 1) {
+          stillRacing.forEach(([id]) => { updates[`players/${id}/place`] = base + 2; });
+          updates.race = { over: true, gameId: g.gameId };
+        }
+
+        await update(roomRef(), updates);
+      } else {
+        await update(
+          ref(db, `rooms/${roomId}/players/${uid}`),
+          { rank: myRank(), lastGameDone: g.gameId }
+        );
+      }
     }
 
     if (draw) {
@@ -686,12 +739,14 @@ async function processCompletedGame() {
       toast("Pareggio! Il tuo Rank rimane invariato.");
 
     } else if (winnerId === uid) {
-      $("gameMessage").textContent = g.final ? "SEI IL CAMPIONE DEL PRO!" : "HAI VINTO! PROMOSSO!";
-
-      if (profile.rank > rankBefore) {
-        setTimeout(() => showRankUp(rankBefore, profile.rank), 900);
-      } else if (!g.final) {
-        toast("Sei al rank massimo: Pro!");
+      if (reachedPro) {
+        $("gameMessage").textContent = "SEI ARRIVATO AL PRO!";
+        setTimeout(() => showRankUp(rankBefore, ranks.length), 900);
+      } else {
+        $("gameMessage").textContent = "HAI VINTO! PROMOSSO!";
+        if (rankAfter > rankBefore) {
+          setTimeout(() => showRankUp(rankBefore, rankAfter), 900);
+        }
       }
 
     } else {
@@ -781,10 +836,33 @@ function updateTimer() {
       : "0%";
 }
 
+function isRaceOver(g) {
+  return !!roomData?.race?.over && roomData.race.gameId === g.gameId;
+}
+
+// A fine gara il rank di tutti riparte da Bronzo; chi è 1° segna una gara vinta.
+async function resetForNewRace(gameId, place) {
+  try {
+    const result = await runTransaction(profileRef(), cur => {
+      cur = cur || { ...profile };
+      if (cur.lastRaceId === gameId) return;
+      cur.rank = 1;
+      if (place === 1) cur.raceWins = (Number(cur.raceWins) || 0) + 1;
+      cur.lastRaceId = gameId;
+      return cur;
+    }, { applyLocally: false });
+
+    if (result.snapshot.exists()) profile = result.snapshot.val();
+  } catch (e) {
+    console.error(e);
+  }
+}
+
 function renderResults(g) {
   const complete = g.phase === "complete";
+  const raceOver = complete && isRaceOver(g);
   $("results").classList.toggle("hidden", !complete);
-  $("rematchBtn").classList.toggle("hidden", !(isHost && complete));
+  $("rematchBtn").classList.toggle("hidden", !(isHost && complete && !raceOver));
 
   if (!complete) return;
 
@@ -811,12 +889,12 @@ function renderResults(g) {
   // l'host può continuare solo quando tutti i presenti hanno salvato il loro rank
   const allSaved = rows.filter(p => !p.absent)
     .every(p => roomData.players[p.id].lastGameDone === g.gameId);
-  $("continueBtn").classList.toggle("hidden", !isHost || !!g.final);
+  $("continueBtn").classList.toggle("hidden", !isHost || raceOver);
   $("continueBtn").disabled = !allSaved;
-  $("waitHost").classList.toggle("hidden", isHost || !!g.final);
+  $("waitHost").classList.toggle("hidden", isHost || raceOver);
 }
 
-/* ---------- SCHERMATA FINALE (tutti al Pro) ---------- */
+/* ---------- PODIO FINALE ---------- */
 
 function hideFinale() {
   const el = $("finale");
@@ -826,33 +904,36 @@ function hideFinale() {
 }
 
 function showFinale(g) {
-  const rows = buildStandings(g);
-  const active = rows.filter(r => !r.absent);
-  const absent = rows.filter(r => r.absent);
-  const medals = ["🥇", "🥈", "🥉"];
+  const placed = Object.entries(roomData.players || {})
+    .filter(([, p]) => p.place)
+    .map(([id, p]) => ({
+      id,
+      name: p.name,
+      place: Number(p.place),
+      rank: Math.min(Number(p.rank) || 1, ranks.length)
+    }))
+    .sort((a, b) => a.place - b.place);
 
-  let pos = 0;
-  const placed = active.map((p, i) => {
-    if (i === 0 || p.score !== active[i - 1].score) pos = i;
-    return { ...p, pos };
-  });
+  if (!placed.length) return;
+
+  const absent = (g.order || []).filter(id => !roomData.players?.[id]).map(nameOf);
+  const medals = ["🥇", "🥈", "🥉"];
 
   // il primo al centro, il secondo a sinistra, il terzo a destra
   const display = placed.length >= 3 ? [1, 0, 2] : placed.length === 2 ? [1, 0] : [0];
 
   $("podium").innerHTML = display.map(i => {
     const p = placed[i];
-    return `<div class="pod pod-${Math.min(p.pos, 2) + 1} ${p.id === uid ? "me" : ""}">
-      <div class="crown">${p.pos === 0 ? "👑" : ""}</div>
+    const label = p.rank >= ranks.length ? "Arrivato al Pro" : "Fermo a " + rankLabel(p.rank);
+    return `<div class="pod pod-${Math.min(p.place, 3)} ${p.id === uid ? "me" : ""}">
+      <div class="crown">${p.place === 1 ? "👑" : ""}</div>
       <div class="pod-name">${escapeHtml(p.name)}</div>
-      <div class="pod-score">${p.score} ${p.score === 1 ? "coppia" : "coppie"}</div>
-      <div class="pod-block"><span>${medals[p.pos] || p.pos + 1}</span></div>
+      <div class="pod-score">${label}</div>
+      <div class="pod-block"><span>${medals[p.place - 1] || p.place}</span></div>
     </div>`;
   }).join("");
 
-  const notes = [];
-  if (absent.length) notes.push("Usciti: " + absent.map(p => escapeHtml(p.name)).join(", "));
-  $("finaleText").innerHTML = notes.join("<br>");
+  $("finaleText").innerHTML = absent.length ? "Usciti: " + absent.map(escapeHtml).join(", ") : "";
 
   launchConfetti($("finaleConfetti"), ["#ffd43b", "#42d9ff", "#ff4d83", "#61e294", "#b57bff"], 70, 0.3);
 
@@ -885,13 +966,18 @@ function renderGame() {
   updateTimer();
   renderResults(g);
 
-  // Finale: dopo un attimo (per vedere l'ultima coppia) compare il podio.
-  if (g.final && g.phase === "complete" && finaleShownFor !== g.gameId) {
+  // Gara finita: reset del rank e, dopo un attimo, il podio (aspetta la fine dell'animazione di promozione).
+  if (g.phase === "complete" && isRaceOver(g) && finaleShownFor !== g.gameId) {
     finaleShownFor = g.gameId;
     const id = g.gameId;
-    setTimeout(() => {
-      if (roomData?.game?.gameId === id && roomData.game.phase === "complete") showFinale(roomData.game);
-    }, 1500);
+    resetForNewRace(id, Number(roomData.players?.[uid]?.place) || null);
+
+    const tryShow = () => {
+      if (roomData?.game?.gameId !== id) return;
+      if (!$("rankUp").classList.contains("hidden")) { setTimeout(tryShow, 600); return; }
+      showFinale(roomData.game);
+    };
+    setTimeout(tryShow, 1500);
   }
 
   const active = (g.order || []).find(id => id === g.turn);
@@ -903,10 +989,12 @@ function renderGame() {
     </span>`
   ).join("");
 
+  const myPlace = Number(roomData.players?.[uid]?.place) || 0;
   $("gameMessage").textContent =
+    g.phase === "complete" ? (isRaceOver(g) ? "GARA FINITA!" : "LIVELLO COMPLETATO!") :
+    myPlace ? `SEI ARRIVATO ${myPlace}°! GUARDI GLI ALTRI.` :
     g.phase === "memorize" ? "MEMORIZZA LE SKIN!" :
     g.phase === "resolving" ? "Nessuna coppia: cambio turno..." :
-    g.phase === "complete" ? (g.final ? "FINALE COMPLETATA!" : "LIVELLO COMPLETATO!") :
     g.turn === uid ? "TOCCA A TE: TROVA UNA COPPIA" :
     "Turno dell'avversario: attendi...";
 
